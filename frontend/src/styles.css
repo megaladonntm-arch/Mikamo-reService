@@ -1,0 +1,240 @@
+@import url("https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Cabin:wght@400;600&display=swap");
+
+:root {
+  --bg: #f6f0e8;
+  --ink: #1b1b1f;
+  --accent: #ff7a00;
+  --accent-dark: #c85a00;
+  --card: #fff7ee;
+  --line: #e2d5c4;
+  --muted: #6d645d;
+  --shadow: 0 18px 45px rgba(47, 32, 12, 0.15);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family: "Cabin", sans-serif;
+  background: radial-gradient(circle at top, #fff3db 0%, var(--bg) 55%, #eadccc 100%);
+  color: var(--ink);
+}
+
+.app {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.hero {
+  display: grid;
+  grid-template-columns: 1.2fr 0.8fr;
+  gap: 32px;
+  padding: 48px 6vw 24px;
+}
+
+.hero-copy h1 {
+  font-family: "Space Grotesk", sans-serif;
+  font-size: clamp(2.4rem, 3vw, 3.6rem);
+  margin: 12px 0 8px;
+  letter-spacing: -0.02em;
+}
+
+.eyebrow {
+  text-transform: uppercase;
+  letter-spacing: 0.25em;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--accent-dark);
+}
+
+.subtitle {
+  max-width: 42ch;
+  color: var(--muted);
+  line-height: 1.6;
+}
+
+.card {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  padding: 20px;
+  box-shadow: var(--shadow);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+label {
+  font-size: 0.9rem;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+input {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 10px 12px;
+  font-size: 0.95rem;
+  background: white;
+}
+
+.action {
+  background: var(--accent);
+  color: #111;
+  border: none;
+  border-radius: 12px;
+  padding: 10px 14px;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 10px 22px rgba(255, 122, 0, 0.25);
+}
+
+.action:hover {
+  background: #ff8a1f;
+}
+
+.pill {
+  background: #fdf0de;
+  border-radius: 999px;
+  padding: 10px 16px;
+  font-weight: 600;
+  color: var(--accent-dark);
+  text-align: center;
+}
+
+.pill.subtle {
+  background: #fff7ee;
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.status {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 20px;
+  font-weight: 600;
+}
+
+.error {
+  margin-top: 10px;
+  padding: 10px 12px;
+  background: #ffe3d0;
+  border: 1px solid #f1b188;
+  color: #7a2f00;
+  border-radius: 12px;
+  font-size: 0.9rem;
+}
+
+.dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #999;
+}
+
+.dot.online {
+  background: #2a9d8f;
+}
+
+.map-shell {
+  padding: 0 6vw 48px;
+}
+
+.map {
+  height: 520px;
+  border-radius: 24px;
+  overflow: hidden;
+  box-shadow: var(--shadow);
+  border: 2px solid #f0dcc0;
+}
+
+.avatar-marker {
+  background: transparent;
+  border: none;
+}
+
+.avatar-wrap {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  transform: translate(-50%, -100%);
+}
+
+.avatar-wrap img {
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 2px solid #111;
+  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.2);
+}
+
+.avatar-wrap span {
+  background: #fff;
+  border-radius: 999px;
+  padding: 2px 8px;
+  font-size: 0.7rem;
+  border: 1px solid var(--line);
+}
+
+.people {
+  padding: 12px 6vw 64px;
+}
+
+.people h2 {
+  font-family: "Space Grotesk", sans-serif;
+  margin-bottom: 16px;
+}
+
+.people-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 16px;
+}
+
+.person-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px;
+  border-radius: 16px;
+  border: 1px solid var(--line);
+  background: #fffaf2;
+  box-shadow: 0 8px 20px rgba(79, 51, 14, 0.08);
+}
+
+.person-card img {
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  border: 2px solid #f0dcc0;
+}
+
+.person-card .meta {
+  color: var(--muted);
+  font-size: 0.85rem;
+  margin-top: 4px;
+}
+
+.empty {
+  padding: 20px;
+  border-radius: 16px;
+  background: #fff1de;
+  color: var(--muted);
+  border: 1px dashed #e2d5c4;
+}
+
+@media (max-width: 960px) {
+  .hero {
+    grid-template-columns: 1fr;
+  }
+
+  .map {
+    height: 420px;
+  }
+}
