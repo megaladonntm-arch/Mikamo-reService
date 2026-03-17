@@ -9,6 +9,9 @@
   --line: #e2d5c4;
   --muted: #6d645d;
   --shadow: 0 18px 45px rgba(47, 32, 12, 0.15);
+  --mint: #2a9d8f;
+  --sky: #8ecae6;
+  --rose: #ffb4a2;
 }
 
 * {
@@ -93,6 +96,16 @@ input {
   box-shadow: 0 10px 22px rgba(255, 122, 0, 0.25);
 }
 
+.ghost {
+  background: transparent;
+  border: 1px dashed var(--line);
+  color: var(--muted);
+  border-radius: 12px;
+  padding: 10px 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
 .action:hover {
   background: #ff8a1f;
 }
@@ -120,6 +133,12 @@ input {
   font-weight: 600;
 }
 
+.status.meta-row {
+  margin-top: 10px;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
 .error {
   margin-top: 10px;
   padding: 10px 12px;
@@ -139,6 +158,32 @@ input {
 
 .dot.online {
   background: #2a9d8f;
+}
+
+.dot.approx {
+  background: var(--sky);
+}
+
+.dot.denied,
+.dot.no-gps {
+  background: #d14a2a;
+}
+
+.dot.waiting {
+  background: var(--accent);
+}
+
+.dot.open {
+  background: var(--mint);
+}
+
+.dot.closed,
+.dot.error {
+  background: #d14a2a;
+}
+
+.mobile-nav {
+  display: none;
 }
 
 .map-shell {
@@ -229,12 +274,201 @@ input {
   border: 1px dashed #e2d5c4;
 }
 
+.chat {
+  padding: 12px 6vw 80px;
+  display: grid;
+  gap: 16px;
+}
+
+.chat-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+}
+
+.subtitle.small {
+  font-size: 0.85rem;
+}
+
+.chat-tabs {
+  display: flex;
+  gap: 8px;
+  background: #fff5e4;
+  border-radius: 999px;
+  padding: 6px;
+  border: 1px solid var(--line);
+}
+
+.chat-tabs button {
+  border: none;
+  background: transparent;
+  padding: 8px 14px;
+  border-radius: 999px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.chat-tabs button.active {
+  background: var(--accent);
+  color: #111;
+}
+
+.peer-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 10px;
+}
+
+.peer-list button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: #fffaf2;
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.peer-list button.active {
+  border-color: var(--accent);
+  box-shadow: 0 10px 20px rgba(255, 122, 0, 0.2);
+}
+
+.peer-list img {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+}
+
+.chat-body {
+  background: #fff7ee;
+  border-radius: 20px;
+  border: 1px solid var(--line);
+  padding: 16px;
+  min-height: 220px;
+  max-height: 360px;
+  overflow-y: auto;
+  display: grid;
+  gap: 12px;
+}
+
+.chat-bubble {
+  background: white;
+  border-radius: 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  box-shadow: 0 6px 12px rgba(47, 32, 12, 0.08);
+}
+
+.chat-bubble.mine {
+  background: #fff0dc;
+  border-color: #f1c79c;
+}
+
+.chat-meta {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.78rem;
+  color: var(--muted);
+  margin-bottom: 6px;
+}
+
+.chat-input {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 12px;
+}
+
+.toast-stack {
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  display: grid;
+  gap: 10px;
+  z-index: 999;
+}
+
+.toast {
+  background: #1f1f22;
+  color: white;
+  padding: 12px 14px;
+  border-radius: 12px;
+  font-size: 0.85rem;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.2);
+}
+
+.toast.success {
+  background: #1f6f54;
+}
+
+.toast.warning {
+  background: #7a2f00;
+}
+
 @media (max-width: 960px) {
   .hero {
     grid-template-columns: 1fr;
+    padding: 32px 6vw 16px;
   }
 
   .map {
-    height: 420px;
+    height: 360px;
+  }
+
+  .mobile-nav {
+    display: flex;
+    gap: 8px;
+    padding: 10px 6vw;
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    background: rgba(246, 240, 232, 0.92);
+    backdrop-filter: blur(10px);
+    border-bottom: 1px solid var(--line);
+  }
+
+  .mobile-nav button {
+    flex: 1;
+    border: none;
+    background: transparent;
+    padding: 10px 12px;
+    border-radius: 999px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+
+  .mobile-nav button.active {
+    background: var(--accent);
+  }
+
+  .panel-map,
+  .panel-people,
+  .panel-chat {
+    display: none;
+  }
+
+  .app[data-panel="map"] .panel-map {
+    display: block;
+  }
+
+  .app[data-panel="people"] .panel-people {
+    display: block;
+  }
+
+  .app[data-panel="chat"] .panel-chat {
+    display: block;
+  }
+
+  .chat-body {
+    max-height: 260px;
+  }
+
+  .toast-stack {
+    right: 16px;
+    bottom: 16px;
   }
 }

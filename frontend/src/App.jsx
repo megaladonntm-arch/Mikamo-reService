@@ -1,8 +1,9 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Circle, CircleMarker, MapContainer, Marker, Popup, TileLayer } from "react-leaflet";
 import L from "leaflet";
 
 const DEFAULT_CENTER = [55.7558, 37.6173];
+const MOBILE_PANELS = ["map", "people", "chat"];
 
 const avatarSvg = (seed) => {
   const colors = ["#ffb703", "#fb8500", "#219ebc", "#023047", "#8ecae6", "#6d6875"];
@@ -44,7 +45,7 @@ const colorFromId = (id) => {
   return `hsl(${hue} 70% 50%)`;
 };
 
-function useWebSocket(url, onMessage) {
+function useWebSocket(url, onMessage, onStatus) {
   const wsRef = useRef(null);
 
   useEffect(() => {
@@ -65,11 +66,17 @@ function useWebSocket(url, onMessage) {
         if (!alive) return;
         onMessage(event);
       };
+      ws.onerror = () => {
+        if (!alive) return;
+        if (onStatus) onStatus("error");
+      };
       ws.onclose = () => {
         if (!alive) return;
+        if (onStatus) onStatus("closed");
         setTimeout(connect, 1000);
       };
       ws.onopen = () => {
+        if (onStatus) onStatus("open");
         ws.send("ping");
       };
     };
@@ -94,6 +101,20 @@ export default function App() {
   const [accuracy, setAccuracy] = useState(null);
   const [lastUpdated, setLastUpdated] = useState(null);
   const [lastPosition, setLastPosition] = useState(null);
+  const [loadingLocations, setLoadingLocations] = useState(true);
+  const [lastSync, setLastSync] = useState(null);
+  const [mobilePanel, setMobilePanel] = useState(MOBILE_PANELS[0]);
+  const [wsStatus, setWsStatus] = useState("idle");
+  const [toasts, setToasts] = useState([]);
+  const [notificationState, setNotificationState] = useState(
+    typeof Notification !== "undefined" ? Notification.permission : "unsupported"
+  );
+  const [messageFeed, setMessageFeed] = useState([]);
+  const [chatMode, setChatMode] = useState("global");
+  const [activePeer, setActivePeer] = useState("");
+  const [messageText, setMessageText] = useState("");
+  const lastLocationIdsRef = useRef(new Set());
+  const messageIdsRef = useRef(new Set());
   const mapRef = useRef(null);
   const [center, setCenter] = useState(DEFAULT_CENTER);
 
@@ -107,16 +128,63 @@ export default function App() {
     localStorage.setItem("apiBase", apiBase);
   }, [apiBase]);
 
-  const handleMessage = useMemo(
-    () => (event) => {
+  const addToast = useCallback((text, tone = "info") => {
+    const id = `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+    setToasts((prev) => [...prev, { id, text, tone }]);
+    setTimeout(() => {
+      setToasts((prev) => prev.filter((toast) => toast.id !== id));
+    }, 4200);
+  }, []);
+
+  const pushNotification = useCallback((title, body) => {
+    if (typeof Notification === "undefined") return;
+    if (Notification.permission !== "granted") return;
+    new Notification(title, { body });
+  }, []);
+
+  const requestNotifications = useCallback(async () => {
+    if (typeof Notification === "undefined") return;
+    const permission = await Notification.requestPermission();
+    setNotificationState(permission);
+    if (permission === "granted") {
+      addToast("Notifications enabled", "success");
+    }
+  }, [addToast]);
+
+  const mergeMessages = useCallback((incoming) => {
+    if (!incoming) return;
+    const list = Array.isArray(incoming) ? incoming : [incoming];
+    setMessageFeed((prev) => {
+      const next = [...prev];
+      list.forEach((msg) => {
+        if (!msg?.id || messageIdsRef.current.has(msg.id)) return;
+        messageIdsRef.current.add(msg.id);
+        next.push(msg);
+      });
+      return next.slice(-300);
+    });
+  }, []);
+
+  const handleMessage = useCallback(
+    (event) => {
       try {
         const msg = JSON.parse(event.data);
         if (msg.type === "locations") {
           setLocations(msg.data || []);
+          setLoadingLocations(false);
+          setLastSync(new Date());
+        }
+        if (msg.type === "message" && msg.data) {
+          mergeMessages(msg.data);
+          if (msg.data.sender_id !== userId) {
+            const preview = msg.data.text?.slice(0, 80) || "New message";
+            addToast(preview, "info");
+            pushNotification("New message", preview);
+          }
         }
       } catch {}
     },
-    []
+    [addToast, mergeMessages, pushNotification, userId]
   );
 
   const wsUrl = useMemo(() => {
@@ -129,7 +197,95 @@ export default function App() {
     }
   }, [apiBase]);
 
-  const wsRef = useWebSocket(wsUrl, handleMessage);
+  const fetchLocations = useCallback(async (silent = false) => {
+    if (!silent) setLoadingLocations(true);
+    try {
+      const res = await fetch(`${apiBase}/api/locations`);
+      if (!res.ok) throw new Error(`Backend error: ${res.status}`);
+      const data = await res.json();
+      setLocations(data || []);
+      setLastSync(new Date());
+      setLoadingLocations(false);
+      setError((prev) => {
+        if (!prev) return "";
+        if (prev.startsWith("Backend error") || prev.startsWith("Cannot reach backend")) {
+          return "";
+        }
+        return prev;
+      });
+    } catch (err) {
+      setLoadingLocations(false);
+      setError(err?.message || `Cannot reach backend at ${apiBase}`);
+    }
+  }, [apiBase]);
+
+  const fetchMessages = useCallback(
+    async (scope, peerId = "") => {
+      try {
+        const params = new URLSearchParams({ scope });
+        if (scope === "direct") {
+          if (!peerId) return;
+          params.set("user_id", userId);
+          params.set("peer_id", peerId);
+        }
+        const res = await fetch(`${apiBase}/api/messages?${params.toString()}`);
+        if (!res.ok) return;
+        const data = await res.json();
+        mergeMessages(data || []);
+      } catch {}
+    },
+    [apiBase, mergeMessages, userId]
+  );
+
+  const sendMessage = useCallback(
+    async (event) => {
+      event.preventDefault();
+      const text = messageText.trim();
+      if (!text) return;
+      if (chatMode === "direct" && !activePeer) {
+        addToast("Choose a person for direct chat", "warning");
+        return;
+      }
+      setMessageText("");
+      const payload = {
+        sender_id: userId,
+        sender_label: label,
+        text,
+        target_id: chatMode === "direct" ? activePeer : null
+      };
+      try {
+        const res = await fetch(`${apiBase}/api/messages`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload)
+        });
+        if (!res.ok) {
+          throw new Error(`Backend error: ${res.status}`);
+        }
+        const data = await res.json();
+        mergeMessages(data);
+      } catch (err) {
+        addToast(err?.message || "Cannot send message", "warning");
+      }
+    },
+    [activePeer, addToast, apiBase, chatMode, label, messageText, mergeMessages, userId]
+  );
+
+  const requestGeoipFallback = useCallback(async () => {
+    try {
+      const res = await fetch(`${apiBase}/api/geoip/me`);
+      if (!res.ok) return;
+      const data = await res.json();
+      if (isNumber(data?.lat) && isNumber(data?.lon)) {
+        setCenter([data.lat, data.lon]);
+        setLastPosition([data.lat, data.lon]);
+        setStatus("approx");
+        setError("Using approximate location");
+      }
+    } catch {}
+  }, [apiBase]);
+
+  const wsRef = useWebSocket(wsUrl, handleMessage, setWsStatus);
 
   useEffect(() => {
     const timer = setInterval(() => {
@@ -141,14 +297,62 @@ export default function App() {
   }, [wsRef]);
 
   useEffect(() => {
+    fetchLocations();
+    fetchMessages("global");
+  }, [fetchLocations, fetchMessages]);
+
+  useEffect(() => {
+    if (chatMode === "direct" && activePeer) {
+      fetchMessages("direct", activePeer);
+    }
+  }, [activePeer, chatMode, fetchMessages]);
+
+  useEffect(() => {
+    const timer = setInterval(() => {
+      fetchLocations(true);
+    }, 20000);
+    return () => clearInterval(timer);
+  }, [fetchLocations]);
+
+  useEffect(() => {
+    const handleVisibility = () => {
+      if (document.visibilityState === "visible") {
+        fetchLocations(true);
+        fetchMessages("global");
+        if (chatMode === "direct" && activePeer) {
+          fetchMessages("direct", activePeer);
+        }
+      }
+    };
+    document.addEventListener("visibilitychange", handleVisibility);
+    return () => document.removeEventListener("visibilitychange", handleVisibility);
+  }, [activePeer, chatMode, fetchLocations, fetchMessages]);
+
+  useEffect(() => {
+    if (typeof Notification === "undefined") return;
+    setNotificationState(Notification.permission);
+  }, []);
+
+  useEffect(() => {
     if (!navigator.geolocation) {
       setStatus("no-gps");
       setError("Geolocation is not supported on this device.");
+      requestGeoipFallback();
       return;
     }
 
+    let timeoutId = setTimeout(() => {
+      setStatus("waiting");
+      setError("Waiting for GPS signal...");
+      requestGeoipFallback();
+    }, 12000);
+
     const watchId = navigator.geolocation.watchPosition(
       async (pos) => {
+        if (timeoutId) {
+          clearTimeout(timeoutId);
+          timeoutId = null;
+        }
         const payload = {
           user_id: userId,
           lat: pos.coords.latitude,
@@ -178,15 +382,27 @@ export default function App() {
       (err) => {
         setStatus("denied");
         setError(err?.message || "Location permission denied.");
+        requestGeoipFallback();
       },
       { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 }
     );
 
-    return () => navigator.geolocation.clearWatch(watchId);
-  }, [apiBase, avatarUrl, label, userId]);
+    return () => {
+      if (timeoutId) clearTimeout(timeoutId);
+      navigator.geolocation.clearWatch(watchId);
+    };
+  }, [apiBase, avatarUrl, label, requestGeoipFallback, userId]);
 
   const isNumber = (value) => typeof value === "number" && Number.isFinite(value);
   const formatCoord = (value) => (isNumber(value) ? value.toFixed(5) : "--");
+  const statusText = useMemo(() => {
+    if (status === "online") return "Tracking live (high accuracy)";
+    if (status === "approx") return "Approximate location";
+    if (status === "denied") return "Location access denied";
+    if (status === "no-gps") return "GPS not supported";
+    if (status === "waiting") return "Waiting for GPS";
+    return "Waiting for GPS";
+  }, [status]);
 
   const me = locations.find((loc) => loc.user_id === userId);
   const displayLocations = useMemo(() => {
@@ -205,6 +421,20 @@ export default function App() {
     return normalized;
   }, [locations, me, lastPosition, userId, label, avatarUrl]);
 
+  useEffect(() => {
+    const currentIds = new Set(displayLocations.map((loc) => loc.user_id));
+    const previousIds = lastLocationIdsRef.current;
+    currentIds.forEach((id) => {
+      if (!previousIds.has(id) && id !== userId) {
+        const newcomer = displayLocations.find((loc) => loc.user_id === id);
+        const name = newcomer?.label || id;
+        addToast(`${name} is now online`, "success");
+        pushNotification("New person nearby", name);
+      }
+    });
+    lastLocationIdsRef.current = currentIds;
+  }, [addToast, displayLocations, pushNotification, userId]);
+
   const markers = useMemo(
     () =>
       displayLocations.map((loc) => {
@@ -215,6 +445,24 @@ export default function App() {
       }),
     [displayLocations]
   );
+
+  const globalMessages = useMemo(
+    () => messageFeed.filter((msg) => !msg.target_id),
+    [messageFeed]
+  );
+
+  const directMessages = useMemo(() => {
+    if (!activePeer) return [];
+    return messageFeed.filter((msg) => {
+      if (!msg.target_id) return false;
+      return (
+        (msg.sender_id === userId && msg.target_id === activePeer) ||
+        (msg.sender_id === activePeer && msg.target_id === userId)
+      );
+    });
+  }, [activePeer, messageFeed, userId]);
+
+  const activeMessages = chatMode === "global" ? globalMessages : directMessages;
   const centerOnMe = () => {
     const target = me ? [me.lat, me.lon] : lastPosition;
     if (!target) return;
@@ -235,7 +483,7 @@ export default function App() {
   }, [lastPosition]);
 
   return (
-    <div className="app">
+    <div className="app" data-panel={mobilePanel}>
       <header className="hero">
         <div className="hero-copy">
           <p className="eyebrow">Mikamo Geo</p>
@@ -245,8 +493,12 @@ export default function App() {
           </p>
           <div className="status">
             <span className={`dot ${status}`} />
+            <span>{statusText}</span>
+          </div>
+          <div className="status meta-row">
+            <span className={`dot ${wsStatus}`} />
             <span>
-              {status === "online" ? "Tracking live (high accuracy)" : "Waiting for GPS"}
+              {wsStatus === "open" ? "Realtime connected" : "Realtime reconnecting"}
             </span>
           </div>
           {error && <div className="error">{error}</div>}
@@ -285,13 +537,34 @@ export default function App() {
           <div className="pill subtle">
             {lastUpdated ? `Updated ${lastUpdated.toLocaleTimeString()}` : "Updated --"}
           </div>
+          <div className="pill subtle">
+            {lastSync ? `Synced ${lastSync.toLocaleTimeString()}` : "Sync: --"}
+          </div>
+          {loadingLocations && <div className="pill subtle">Loading locations…</div>}
+          <button className="ghost" onClick={requestNotifications}>
+            {notificationState === "granted" ? "Notifications on" : "Enable notifications"}
+          </button>
           <button className="action" onClick={centerOnMe}>
             Center on me
           </button>
         </div>
       </header>
 
-      <section className="map-shell">
+      <nav className="mobile-nav">
+        {MOBILE_PANELS.map((panel) => (
+          <button
+            key={panel}
+            className={mobilePanel === panel ? "active" : ""}
+            onClick={() => setMobilePanel(panel)}
+          >
+            {panel === "map" && "Map"}
+            {panel === "people" && "People"}
+            {panel === "chat" && "Chat"}
+          </button>
+        ))}
+      </nav>
+
+      <section className="map-shell panel-map">
         <MapContainer
           center={center}
           zoom={16}
@@ -339,7 +612,7 @@ export default function App() {
         </MapContainer>
       </section>
 
-      <section className="people">
+      <section className="people panel-people">
         <h2>People nearby</h2>
         <div className="people-grid">
           {displayLocations.length === 0 && (
@@ -361,6 +634,96 @@ export default function App() {
           ))}
         </div>
       </section>
+
+      <section className="chat panel-chat">
+        <div className="chat-head">
+          <div>
+            <h2>Chat</h2>
+            <p className="subtitle small">
+              {chatMode === "global"
+                ? "Global room for everyone"
+                : activePeer
+                ? `Direct chat with ${activePeer}`
+                : "Pick someone for direct chat"}
+            </p>
+          </div>
+          <div className="chat-tabs">
+            <button
+              className={chatMode === "global" ? "active" : ""}
+              onClick={() => setChatMode("global")}
+            >
+              Global
+            </button>
+            <button
+              className={chatMode === "direct" ? "active" : ""}
+              onClick={() => setChatMode("direct")}
+            >
+              Direct
+            </button>
+          </div>
+        </div>
+        {chatMode === "direct" && (
+          <div className="peer-list">
+            {displayLocations
+              .filter((loc) => loc.user_id !== userId)
+              .map((loc) => (
+                <button
+                  key={loc.user_id}
+                  className={activePeer === loc.user_id ? "active" : ""}
+                  onClick={() => setActivePeer(loc.user_id)}
+                >
+                  <img
+                    src={loc.avatar_url || svgDataUrl(loc.user_id.length)}
+                    alt={loc.label || loc.user_id}
+                  />
+                  <span>{loc.label || loc.user_id}</span>
+                </button>
+              ))}
+            {displayLocations.filter((loc) => loc.user_id !== userId).length === 0 && (
+              <div className="empty">No one to message yet.</div>
+            )}
+          </div>
+        )}
+        <div className="chat-body">
+          {activeMessages.length === 0 && (
+            <div className="empty">
+              {chatMode === "global"
+                ? "Be the first to say hi."
+                : "No messages yet."}
+            </div>
+          )}
+          {activeMessages.map((msg) => (
+            <div
+              key={msg.id}
+              className={`chat-bubble ${msg.sender_id === userId ? "mine" : ""}`}
+            >
+              <div className="chat-meta">
+                <strong>{msg.sender_label || msg.sender_id}</strong>
+                <span>{new Date(msg.created_at).toLocaleTimeString()}</span>
+              </div>
+              <p>{msg.text}</p>
+            </div>
+          ))}
+        </div>
+        <form className="chat-input" onSubmit={sendMessage}>
+          <input
+            value={messageText}
+            onChange={(e) => setMessageText(e.target.value)}
+            placeholder={chatMode === "global" ? "Message everyone..." : "Write a direct message..."}
+          />
+          <button type="submit" className="action">
+            Send
+          </button>
+        </form>
+      </section>
+
+      <div className="toast-stack">
+        {toasts.map((toast) => (
+          <div key={toast.id} className={`toast ${toast.tone}`}>
+            {toast.text}
+          </div>
+        ))}
+      </div>
     </div>
   );
 }
